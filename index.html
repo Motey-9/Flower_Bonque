@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lily and rose bouquet</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#050509}
+body{
+  height:100vh;
+  height:100dvh;
+  background:
+    radial-gradient(ellipse at 50% 42%,rgba(101,36,67,.25),transparent 47%),
+    radial-gradient(ellipse at 50% 100%,rgba(47,27,43,.24),transparent 52%),
+    linear-gradient(160deg,#08070c 0%,#100a13 55%,#040509 100%);
+}
+canvas{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE, rnd=(a,b)=>a+Math.random()*(b-a), UP=new T.Vector3(0,1,0);
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=T.sRGBEncoding;
+renderer.toneMapping=T.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(35,1,.1,100), bouquet=new T.Group();
+scene.add(bouquet);
+
+// lights: warm key, cool rim, soft fill
+scene.add(new T.HemisphereLight(0xfff2ee,0x302028,.65));
+const key=new T.DirectionalLight(0xfff0dd,.85); key.position.set(4,8,6); key.castShadow=true;
+key.shadow.mapSize.set(2048,2048); key.shadow.bias=-.0005; key.shadow.normalBias=.03;
+Object.assign(key.shadow.camera,{left:-5,right:5,top:5,bottom:-5}); scene.add(key);
+const rim=new T.DirectionalLight(0xff7fb0,.6); rim.position.set(-6,3,-5); scene.add(rim);
+
+// painted textures (x = across the petal, y = base at bottom, tip at top)
+function paint(base,mid,tip,extra){
+  const c=document.createElement('canvas'); c.width=256; c.height=512;
+  const g=c.getContext('2d'), gr=g.createLinearGradient(0,512,0,0);
+  gr.addColorStop(0,base); gr.addColorStop(.5,mid); gr.addColorStop(1,tip);
+  g.fillStyle=gr; g.fillRect(0,0,256,512);
+  g.lineWidth=1;
+  for(let i=0;i<60;i++){ // fine veins
+    g.strokeStyle=`rgba(90,0,40,${rnd(.04,.13)})`; g.beginPath(); g.moveTo(128,512);
+    g.quadraticCurveTo(rnd(0,256),rnd(180,330),rnd(0,256),rnd(0,120)); g.stroke();
+  }
+  if(extra) extra(g);
+  for(let i=0;i<9000;i++){ // skin grain
+    g.fillStyle=Math.random()<.5?'rgba(255,255,255,.07)':'rgba(40,0,20,.07)'; g.fillRect(rnd(0,256),rnd(0,512),2,2);
+  }
+  const t=new T.CanvasTexture(c); t.encoding=T.sRGBEncoding; return t;
+}
+const mat=(map,rough=.62)=>new T.MeshStandardMaterial({map,roughness:rough,side:T.DoubleSide,
+  bumpMap:map,bumpScale:.008,emissive:0xffffff,emissiveMap:map,emissiveIntensity:.07});
+const lilyMat=mat(paint('#d9e6a0','#c8265f','#f4a9c4',g=>{
+  for(const x of [0,256]){ // white margins
+    const e=g.createRadialGradient(x,256,10,x,256,95);
+    e.addColorStop(0,'#fff6f8'); e.addColorStop(1,'rgba(255,246,248,0)');
+    g.fillStyle=e; g.fillRect(0,0,256,512);
+  }
+  g.fillStyle='rgba(95,5,35,.85)';
+  for(let i=0;i<110;i++){g.beginPath(); g.arc(128+rnd(-70,70),rnd(230,450),rnd(1,3.5),0,7); g.fill();}
+  g.strokeStyle='#e7d98a'; g.lineWidth=5; g.beginPath(); g.moveTo(128,512); g.lineTo(128,190); g.stroke();
+}));
+const roseMats=[['#5c0014','#a80f2c','#d8344c'],['#c97a80','#f6c3c6','#fde6e4'],['#7a0a2e','#c2264f','#e8607c']]
+  .map(c=>mat(paint(...c),.75));
+const leafMat=mat(paint('#1e3d1c','#376b2e','#5c8f45',g=>{
+  g.strokeStyle='rgba(200,225,150,.5)'; g.lineWidth=3;
+  for(let y=80;y<500;y+=55){g.beginPath(); g.moveTo(128,y+50); g.lineTo(10,y); g.moveTo(128,y+50); g.lineTo(246,y); g.stroke();}
+  g.beginPath(); g.moveTo(128,512); g.lineTo(128,0); g.stroke();
+}),.5);
+
+function mesh(geo,material,parent){
+  const m=new T.Mesh(geo,material); m.castShadow=m.receiveShadow=true; parent.add(m); return m;
+}
+
+// one curved surface used for petals and leaves
+function petal(len,wid,start,curl,cup,wave,tipPow){
+  const geo=new T.PlaneGeometry(1,1,14,24), p=geo.attributes.position, uv=geo.attributes.uv;
+  len*=rnd(.93,1.07); wid*=rnd(.92,1.08); curl*=rnd(.85,1.15);
+  const twist=rnd(-.08,.08), ph=rnd(0,6);
+  const path=[[0,0,start]]; let y=0,z=0;
+  for(let i=1;i<=24;i++){const s=i/24, a=start+curl*s*s; y+=Math.cos(a)*len/24; z+=Math.sin(a)*len/24; path.push([y,z,a]);}
+  for(let i=0;i<p.count;i++){
+    const u=uv.getX(i)*2-1, s=uv.getY(i), [py,pz,a]=path[Math.round(s*24)];
+    const w=wid*Math.pow(Math.sin(Math.PI*Math.min(.985,.04+.96*Math.pow(s,tipPow))),.7);
+    const lift=cup*u*u*w + wave*Math.sin(s*22+u*3+ph)*Math.abs(u)**3 + twist*u*s - .025*Math.exp(-u*u*40);
+    p.setXYZ(i,u*w, py+Math.sin(a)*lift, pz-Math.cos(a)*lift);
+  }
+  geo.computeVertexNormals(); return geo;
+}
+
+function tube(points,r,material,parent){
+  return mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),20,r,6),material,parent);
+}
+const solid=(c,r=.6)=>new T.MeshStandardMaterial({color:new T.Color(c).convertSRGBToLinear(),roughness:r});
+const stemMat=solid(0x3f6b2f), filMat=solid(0xc9d985), antherMat=solid(0x8a3410,.9);
+
+function lily(){
+  const f=new T.Group();
+  for(let i=0;i<6;i++){
+    const outer=i%2;
+    const m=mesh(petal(rnd(1.02,1.15),outer?.2:.3,.45,rnd(1.6,2),.45,outer?.015:.035,.85),lilyMat,f);
+    m.rotation.y=i*Math.PI/3; m.position.y=outer?0:.02;
+  }
+  for(let i=0;i<7;i++){ // 6 stamens + 1 pistil
+    const a=i*1.047, r=i<6?rnd(.25,.4):0, end=new T.Vector3(Math.sin(a)*r,rnd(.75,.95),Math.cos(a)*r);
+    tube([new T.Vector3(),new T.Vector3(end.x*.25,end.y*.6,end.z*.25),end],.012,filMat,f);
+    const tip=mesh(new T.SphereGeometry(.04,8,8),i<6?antherMat:filMat,f);
+    tip.position.copy(end); if(i<6){tip.scale.set(2.2,.8,.8); tip.rotation.y=a;}
+  }
+  return f;
+}
+
+function rose(material){
+  const f=new T.Group(), N=34;
+  for(let i=0;i<N;i++){
+    const q=i/(N-1); // 0 = tight centre, 1 = open outer petal
+    const shade=material.clone(); shade.color.setScalar(.62+.38*q+rnd(-.05,.05)); // darker heart
+    const m=mesh(petal(.3+.32*q, .12+.24*q, .15+.85*q, -.55+1.3*q*q, .75-.3*q, .01+.012*q, .65),shade,f);
+    const a=i*2.39996; m.rotation.y=a;
+    m.position.set(Math.sin(a)*.09*q,.14*(1-q),Math.cos(a)*.09*q);
+  }
+  for(let i=0;i<5;i++) mesh(petal(.6,.07,1.3,.9,.4,0,.8),leafMat,f).rotation.y=i*1.2566;
+  return f;
+}
+
+const peonyMat=mat(paint('#d9607f','#f7b8c6','#fff1ee'),.7);
+function peony(){
+  const f=new T.Group(), N=46;
+  for(let i=0;i<N;i++){
+    const q=i/(N-1), shade=peonyMat.clone(); shade.color.setScalar(.72+.28*q);
+    const m=mesh(petal(.34+.36*q,.13+.2*q,.1+1.15*q,-.5+.9*q,.6-.25*q,.035+.02*q,.5),shade,f); // ruffled edges
+    const a=i*2.39996; m.rotation.y=a; m.position.set(Math.sin(a)*.08*q,.12*(1-q),Math.cos(a)*.08*q);
+  }
+  return f;
+}
+
+// arrange blooms over a dome
+const blooms=[];
+const centre=new T.Vector3(0,.2,0), neck=new T.Vector3(0,-2.6,0), COUNT=30;
+for(let i=0;i<COUNT;i++){
+  const y=1-(i+.5)/COUNT*.72, r=Math.sqrt(1-y*y), a=i*2.39996;
+  const dir=new T.Vector3(Math.cos(a)*r,y,Math.sin(a)*r);
+  const isLily=i%3===0, f=isLily?lily():i%3===1?peony():rose(roseMats[(i/3|0)%2*2]);
+  f.position.copy(centre).addScaledVector(dir,isLily?2:1.75);
+  f.quaternion.setFromUnitVectors(UP,dir); f.rotateY(rnd(0,6));
+  f.scale.setScalar(isLily?rnd(.82,.95):rnd(.95,1.1));
+  bouquet.add(f); blooms.push({f,size:f.scale.x});
+  tube([neck,neck.clone().lerp(f.position,.5).multiplyScalar(.85),f.position],.035,stemMat,bouquet);
+}
+
+// leaves fill the gaps
+for(let i=0;i<90;i++){
+  const y=rnd(.05,.9), r=Math.sqrt(1-y*y), a=rnd(0,6.28);
+  const dir=new T.Vector3(Math.cos(a)*r,y,Math.sin(a)*r);
+  const l=mesh(petal(rnd(.7,1.1),rnd(.16,.26),.4,rnd(.3,1),.35,.012,.8),leafMat,bouquet);
+  l.position.copy(centre).addScaledVector(dir,rnd(.8,1.35));
+  l.quaternion.setFromUnitVectors(UP,dir); l.rotateY(rnd(0,6));
+}
+
+// baby's breath
+const budGeo=new T.IcosahedronGeometry(.035,1), budMat=solid(0xfbf6ee,.8);
+for(let i=0;i<60;i++){
+  const y=rnd(.1,.95), r=Math.sqrt(1-y*y), a=rnd(0,6.28), tip=new T.Vector3(Math.cos(a)*r,y,Math.sin(a)*r).multiplyScalar(rnd(2.1,2.55)).add(centre);
+  tube([centre,tip],.006,stemMat,bouquet);
+  for(let j=0;j<6;j++) mesh(budGeo,budMat,bouquet).position.set(tip.x+rnd(-.12,.12),tip.y+rnd(-.12,.12),tip.z+rnd(-.12,.12));
+}
+
+// pleated paper wrap: two layers
+function wrap(color,scale,lift){
+  const geo=new T.CylinderGeometry(1,1,1,120,30,true), p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const t=p.getY(i)+.5, a=Math.atan2(p.getX(i),p.getZ(i));
+    const pleat=1+.06*Math.sin(a*14)*t+.03*Math.sin(a*31+t*5);
+    const r=(.3+2.2*Math.pow(t,1.15))*pleat*scale;
+    const h=-3.1+t*(3.35+lift+.45*Math.abs(Math.sin(a*3.5))*t*t);
+    p.setXYZ(i,Math.sin(a)*r,h,Math.cos(a)*r);
+  }
+  geo.computeVertexNormals();
+  const m=solid(color,.85); m.side=T.DoubleSide; mesh(geo,m,bouquet);
+}
+wrap(0xf6d9dd,1,0); wrap(0xc9808f,1.05,-.35);
+
+// ruffled paper below the tie
+function skirt(color,scale,drop){
+  const geo=new T.CylinderGeometry(1,1,1,160,12,true), p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const t=.5-p.getY(i), a=Math.atan2(p.getX(i),p.getZ(i)); // t: 0 at tie, 1 at hem
+    const r=(.31+.6*Math.pow(t,.8))*(1+(.11*Math.sin(a*13)+.04*Math.sin(a*29+2))*t)*scale;
+    p.setXYZ(i,Math.sin(a)*r, -3.05-t*(drop+.14*Math.sin(a*7)+.05*Math.sin(a*19)), Math.cos(a)*r);
+  }
+  geo.computeVertexNormals();
+  const m=solid(color,.8); m.side=T.DoubleSide; mesh(geo,m,bouquet);
+}
+skirt(0xf6d9dd,.9,1.05); skirt(0xc9808f,1,.85);
+const v=(x,y,z)=>new T.Vector3(x,y,z);
+for(let i=0;i<9;i++){ // cut stem ends
+  const a=i*2.4, r=.04+.02*i, end=v(Math.sin(a)*r*1.6,-4.25-rnd(0,.3),Math.cos(a)*r*1.6);
+  tube([v(Math.sin(a)*r*.6,-3,Math.cos(a)*r*.6),end],.045,stemMat,bouquet);
+  mesh(new T.SphereGeometry(.045,8,8),filMat,bouquet).position.copy(end);
+}
+
+// satin ribbon: flat strips with a woven sheen
+const weave=paint('#8f0b25','#c41638','#8f0b25',g=>{
+  for(let x=0;x<256;x+=5){g.fillStyle=`rgba(255,190,200,${rnd(.03,.16)})`; g.fillRect(x,0,2,512);}
+  g.fillStyle='rgba(60,0,10,.55)'; g.fillRect(0,0,14,512); g.fillRect(242,0,14,512); // stitched edges
+});
+const satin=new T.MeshPhysicalMaterial({map:weave,roughness:.32,metalness:.15,clearcoat:.6,clearcoatRoughness:.25,side:T.DoubleSide});
+const bow=new T.Group(), bowCenter=v(0,-3.05,.55);
+bow.position.copy(bowCenter); bouquet.add(bow);
+function ribbon(points,width,notch){
+  const c=new T.CatmullRomCurve3(points.map(point=>point.clone().sub(bowCenter))), geo=new T.PlaneGeometry(1,1,4,60), p=geo.attributes.position, uv=geo.attributes.uv;
+  for(let i=0;i<p.count;i++){
+    const u=uv.getX(i)-.5; let t=1-uv.getY(i);
+    if(notch) t*=1-.09*(1-Math.abs(u)*2)*t**8; // swallowtail end
+    const at=c.getPoint(t), side=c.getTangent(t).cross(v(0,0,1)).normalize();
+    at.addScaledVector(side,u*width*(notch?1:1-.45*Math.pow(Math.abs(2*t-1),6)));
+    at.z+=.025*Math.cos(u*6.28)+.02*Math.sin(t*14)*u;
+    p.setXYZ(i,at.x,at.y,at.z);
+  }
+  geo.computeVertexNormals(); return mesh(geo,satin,bow);
+}
+for(const y of [-2.97,-3.12]) // two turns around the neck
+  mesh(new T.CylinderGeometry(.42,.42,.17,48,1,true),satin,bouquet).position.y=y;
+for(const s of [-1,1]){
+  ribbon([v(0,-3.03,.5),v(s*.35,-2.72,.62),v(s*.8,-2.72,.66),v(s*.88,-3.05,.7),v(s*.45,-3.24,.66),v(0,-3.08,.53)],.27,false);
+  ribbon([v(0,-3.1,.55),v(s*.25,-3.45,.9),v(s*.3,-3.9,1.02),v(s*.62,-4.45,1.05)],.23,true);
+}
+const knot=mesh(new T.SphereGeometry(.15,24,16),satin,bow);
+knot.position.set(0,-.01,0); knot.scale.set(1,.85,.7);
+
+// soft glowing lights
+function sprite(draw){const c=document.createElement('canvas'); c.width=c.height=64; draw(c.getContext('2d')); const t=new T.CanvasTexture(c); t.encoding=T.sRGBEncoding; return t;}
+const glow=sprite(g=>{const r=g.createRadialGradient(32,32,0,32,32,32); r.addColorStop(0,'#fff'); r.addColorStop(.25,'rgba(255,190,200,.8)'); r.addColorStop(1,'rgba(255,120,160,0)'); g.fillStyle=r; g.fillRect(0,0,64,64);});
+const lights=[];
+for(let i=0;i<30;i++){
+  const m=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  m.position.set(rnd(-6,6),rnd(-5,5),rnd(-6,3)); m.userData={size:rnd(.05,.25),phase:rnd(0,6)}; scene.add(m); lights.push(m);
+}
+// falling rose petals
+const petalGeo=petal(.3,.14,.3,.9,.5,.01,.7), falling=[];
+for(let i=0;i<14;i++){
+  const m=new T.Mesh(petalGeo,roseMats[i%3]);
+  m.position.set(rnd(-5,5),rnd(-5,6),rnd(-3,3)); m.userData={v:rnd(.3,.8),phase:rnd(0,6)}; scene.add(m); falling.push(m);
+}
+const clock=new T.Clock(), calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function animate(){
+  const dt=Math.min(clock.getDelta(),.05)*(calm?0:1), t=calm?0:clock.elapsedTime;
+  blooms.forEach((b,i)=>{ // open one after another
+    const k=calm?1:Math.min(1,Math.max(0,(t-.55-i*.075)/1.5));
+    b.f.scale.setScalar(b.size*(.025+.975*k*k*(3-2*k)));
+  });
+  for(const m of lights) m.scale.setScalar(m.userData.size*(1+.4*Math.sin(t*2+m.userData.phase)));
+  for(const m of falling){
+    const d=m.userData; m.position.y-=d.v*dt; m.position.x+=Math.sin(t+d.phase)*.4*dt;
+    m.rotation.set(t*d.v+d.phase,t*.7,d.phase); if(m.position.y<-6) m.position.y=6;
+  }
+}
+
+// drag to spin, pinch or scroll to zoom
+let spin=0, tilt=.32, dist=15, drag=false, idle=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pts=new Map(); let gap=0;
+const el=renderer.domElement, zoom=d=>dist=Math.min(28,Math.max(7,d));
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId); pts.set(e.pointerId,[e.clientX,e.clientY]); idle=false; gap=0;};
+el.onpointerup=el.onpointercancel=e=>{pts.delete(e.pointerId); gap=0;};
+el.onpointermove=e=>{
+  const old=pts.get(e.pointerId); if(!old) return;
+  pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===1){spin+=(e.clientX-old[0])*.008; tilt=Math.min(1.2,Math.max(-.2,tilt+(e.clientY-old[1])*.005));}
+  else{const [a,b]=[...pts.values()], d=Math.hypot(a[0]-b[0],a[1]-b[1]); if(gap) zoom(dist*gap/d); gap=d;}
+};
+el.addEventListener('wheel',e=>zoom(dist+e.deltaY*.01),{passive:true});
+function resize(){
+  renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix(); dist=Math.max(14,10.5/camera.aspect);
+}
+addEventListener('resize',resize); resize();
+renderer.setAnimationLoop(()=>{
+  if(idle) spin+=.004;
+  animate();
+  const revealProgress=calm?1:Math.min(1,clock.elapsedTime/2.2);
+  const revealEase=1-Math.pow(1-revealProgress,3);
+  bouquet.position.y=-.85*(1-revealEase);
+  bouquet.scale.setScalar(.88+.12*revealEase);
+  const bowProgress=calm?1:Math.min(1,Math.max(0,(clock.elapsedTime-.2)/1.2));
+  const bowEase=1-Math.pow(1-bowProgress,3);
+  bow.scale.setScalar(.12+.88*bowEase);
+  bouquet.rotation.y=spin;
+  const revealDistance=dist+3.2*(1-revealEase);
+  camera.position.set(0,-.3+Math.sin(tilt)*revealDistance,Math.cos(tilt)*revealDistance);
+  camera.lookAt(0,-.45,0); renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
